@@ -41,9 +41,11 @@ jobs:
           blood test
           blood build -o ./ramcap --release
 
-      - name: The tag matches the version
+      - name: The tag matches the version and the release notes
         if: github.ref_type == 'tag'
-        run: test "$GITHUB_REF_NAME" = "v$(./ramcap --version | cut -d ' ' -f 2)"
+        run: |
+          test "$GITHUB_REF_NAME" = "v$(./ramcap --version | cut -d ' ' -f 2)"
+          grep -F "/blob/$GITHUB_REF_NAME/" RELEASE_NOTES.md
 
       - name: End-to-end tests
         run: python3 tests/test_ramcap.py -v
@@ -61,13 +63,11 @@ jobs:
         with:
           name: release
           path: |
-            dist/ramcap-macos-arm64.tar.gz
-            dist/ramcap-macos-arm64.tar.gz.sha256
+            dist/ramcap-macos-arm64.tar.gz*
             dist/RELEASE_NOTES.md
-          if-no-files-found: error
 
   publish:
-    if: github.event_name == 'push' && github.ref_type == 'tag'
+    if: github.ref_type == 'tag'
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 5

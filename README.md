@@ -32,10 +32,10 @@ These commands fetch the latest release, check it, and put `ramcap` in `~/.local
 ```sh
 curl -fsSLO https://github.com/SauravKanchan/ramcap/releases/latest/download/ramcap-macos-arm64.tar.gz
 curl -fsSLO https://github.com/SauravKanchan/ramcap/releases/latest/download/ramcap-macos-arm64.tar.gz.sha256
-shasum -a 256 -c ramcap-macos-arm64.tar.gz.sha256
-tar -xzf ramcap-macos-arm64.tar.gz
 mkdir -p ~/.local/bin
-mv ramcap-macos-arm64/ramcap ~/.local/bin/
+shasum -a 256 -c ramcap-macos-arm64.tar.gz.sha256 &&
+  tar -xzf ramcap-macos-arm64.tar.gz &&
+  mv ramcap-macos-arm64/ramcap ~/.local/bin/
 ```
 
 If you download it with a browser instead, macOS blocks `ramcap` the first time, because it is not signed with an Apple developer certificate. To allow it, open System Settings > Privacy & Security, scroll down, click **Open Anyway**, and run `ramcap` again.
@@ -72,7 +72,7 @@ To run it from any folder, link it into a directory on your `PATH`, such as `~/.
 
 ```sh
 mkdir -p ~/.local/bin
-ln -s "$PWD/ramcap" ~/.local/bin/ramcap
+ln -sf "$PWD/ramcap" ~/.local/bin/ramcap
 ```
 
 The link always points to your latest build, so keep this folder where it is.

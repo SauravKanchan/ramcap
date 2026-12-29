@@ -1,0 +1,189 @@
+/// The command line, and the loop that watches the command.
+namespace ramcap
+
+priv const USAGE: str = """
+Usage: ramcap SIZE [--] COMMAND [ARGS...]
+
+Run COMMAND and stop it, with everything it started, when their total memory passes SIZE.
+SIZE is a number and a unit: 300MB, 1.5G, 512K. Units are powers of 1024.
+
+Options:
+  -h, --help  Show this help
+
+Exit status:
+  the command's own status, or 128+N if signal N ended it
+  122  the memory cap was hit
+  125  ramcap itself failed, or was used wrongly
+  126  the command could not be run
+  127  the command was not found
+"""
+
+priv const EXIT_CAP: u8 = 122
+priv const EXIT_USAGE: u8 = 125
+priv const EXIT_CANNOT_RUN: u8 = 126
+priv const EXIT_NOT_FOUND: u8 = 127
+
+/// The time between two checks of the command's memory, and between two rounds of stopping it.
+priv const TICK_NS: u64 = 100_000_000
+/// Rounds the command has to end by itself after `SIGTERM`: 2 seconds. Counted in rounds, not clock
+/// time, so that they do not run out while ramcap is suspended or the machine sleeps.
+priv const GRACE_ROUNDS: u64 = 20
+/// Rounds of `SIGKILL` before giving up on a process that will not end: 5 seconds.
+priv const KILL_ROUNDS: u64 = 50
+
+bundle Machine = { Libproc, std.sys.ProcSys, std.sys.Clock, std.sys.Process, std.sys.Signals, std.sys.Stdio }
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.sys.ProcSys, Libproc } {
+        let args: Vec<str> = []
+        for raw in std.os.args_bytes() {
+            let arg = try { raw.to_str()? } catch {
+                std.Malformed { .. } => { complain("arguments must be valid UTF-8"); return EXIT_USAGE },
+            }
+            args.push(move arg)
+        }
+        if args.is_empty() { complain("missing SIZE and COMMAND; see 'ramcap --help'"); return EXIT_USAGE }
+        if args[0] == "-h" || args[0] == "--help" {
+            return try { std.sys.Stdio.write_out("$USAGE\n")?; 0 } catch { e => { complain("$e"); EXIT_USAGE } }
+        }
+        let .Some(cap) = parse_size(args[0]) else {
+            complain("invalid size '${args[0]}': use a number and a unit, such as 300MB or 1.5G")
+            return EXIT_USAGE
+        }
+        let start: u64 = if args.len() > 1 && args[1] == "--" { 2 } else { 1 }
+        if args.len() <= start { complain("missing COMMAND; see 'ramcap --help'"); return EXIT_USAGE }
+        let cmd = std.sys.command(args[start])
+        cmd.args = args.slice(start + 1, args.len())
+        try { run(cap, args[0], cmd)? } catch {
+            std.sys.IoError { kind, path } => { complain("$path: $kind"); EXIT_USAGE },
+        }
+    }
+}
+
+priv fn complain(message: str) needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("ramcap: $message")
+}
+
+/// How watching the command ended.
+@derive(Copy)
+priv enum Outcome {
+    Ended { exit: std.sys.Exit },
+    /// It used `used` bytes, over the cap, and was stopped, apart from `left` processes.
+    Capped { used: u64, left: u64 },
+}
+
+/// Runs `cmd` under `cap` bytes and answers `ramcap`'s exit status. `cap_text` is the cap as the
+/// user typed it.
+priv fn run(cap: u64, cap_text: str, cmd: std.sys.Command) -> u8 needs { Machine } fails { std.sys.IoError } {
+    let signals = std.sys.Signals.open([.Int, .Term, .Hup, .Quit, .Usr1, .Usr2])?
+    // The command shares ramcap's process group, so the terminal treats both as one job: Ctrl-C and
+    // Ctrl-Z reach the command directly, and it may read from the terminal.
+    let started: Result<std.sys.IoChild, std.sys.IoError> = try std.sys.spawn_io(cmd, .{
+        stdin: .Inherit, stdout: .Inherit, stderr: .Inherit, own_group: false, reset_sigpipe: false,
+    })
+    let child = match move started {
+        .Ok(c) => c,
+        .Err(e) => {
+            signals.close()?
+            complain("$e")
+            return if e.kind is .NotFound { EXIT_NOT_FOUND } else { EXIT_CANNOT_RUN }
+        },
+    }
+    // On Ctrl-Z, ramcap stops only once its child has: a child that ignores Ctrl-Z runs on, and must
+    // stay capped. Set after the spawn, so that the child does not inherit it.
+    let _ = std.sys.ProcSys.signal(std.os.SIGTSTP, std.sys.SIG_IGN)
+    // Writing to a stderr that nobody reads can block, and the cap must hold meanwhile. So `watch`
+    // prints nothing, and messages wait until the command has ended.
+    let problem = ""
+    let watched: Result<Outcome, std.sys.IoError> = try watch(mut child, signals, cap, mut problem)
+    // Only frees the handle once the child has ended. If `watch` failed, this kills the child, since
+    // nothing would hold it to the cap.
+    child.abort()
+    // Restores the default action for SIGINT, which `status_of` may need.
+    signals.close()?
+    // With stderr closed, a message must not end ramcap before it returns its exit status.
+    std.sys.Process.ignore_sigpipe()
+    if !problem.is_empty() { complain(problem) }
+    match watched? {
+        .Ended(exit) => status_of(exit),
+        .Capped { used, left } => {
+            complain("stopped the command: it was using ${used / 1_048_576} MB, over the $cap_text cap")
+            if left > 0 { complain("$left of its processes could not be stopped") }
+            EXIT_CAP
+        },
+    }
+}
+
+/// Waits for `child`, checking its memory every tick and stopping it if that passes `cap`. `problem`
+/// is left holding the last thing that went wrong on the way, if any.
+priv fn watch(mut child: std.sys.IoChild, signals: std.sys.SignalWatcher, cap: u64, mut problem: str) -> Outcome needs { Machine } fails { std.sys.IoError } {
+    let child_pid = child.pid().to_i32()
+    let own_pid = std.sys.Process.pid().to_i32()
+    let known: Set<u64> = Set.new()
+    // Not found means it has ended already; the PID is not reused before ramcap collects its status.
+    if find_proc(child_pid) is .Some(p) { let _ = known.insert(p.id) }
+    loop {
+        let used: u64 = 0
+        for p in members(all_procs(), mut known) {
+            used += try { footprint(p.pid)? } catch {
+                e => { problem = "could not read the memory of process ${p.pid}, so it was not counted: $e"; 0 },
+            }
+        }
+        if used > cap { return .Capped { used, left: stop(mut child, mut known)? } }
+        if child.wait_within(TICK_NS)? is .Some(exit) { return .Ended(exit) }
+        while std.sys.Signals.try_recv(signals)? is .Some(sig) {
+            // The terminal sends Ctrl-C and Ctrl-\\ to the whole foreground group, so the command has
+            // had those already.
+            if (sig is .Int | .Quit) && in_foreground(own_pid) { continue }
+            send(child_pid, sig.number(), mut problem)
+        }
+        // The shell takes the terminal back only when it sees ramcap stop. Resuming the job resumes both.
+        if is_suspended(child_pid) && in_foreground(own_pid) { send(own_pid, std.os.SIGSTOP, mut problem) }
+    }
+}
+
+/// Sends `sig` to ramcap itself or to its child, whose PIDs cannot be reused while `watch` runs.
+priv fn send(pid: i32, sig: i32, mut problem: str) needs { std.sys.Process } {
+    try { std.sys.Process.kill(pid.to_u64(), sig)? } catch {
+        // ESRCH only means that the child has just ended.
+        e => if e.code != std.os.ESRCH { problem = "could not send signal $sig to process $pid: $e" },
+    }
+}
+
+/// Stops every process of the command: `SIGTERM` once each, then `SIGKILL` until none is left.
+/// Answers how many would not end.
+priv fn stop(mut child: std.sys.IoChild, mut known: Set<u64>) -> u64 needs { Machine } fails { std.sys.IoError } {
+    let asked: Set<u64> = Set.new()
+    for round in 0..GRACE_ROUNDS + KILL_ROUNDS {
+        let left = members(all_procs(), mut known)
+        // Checked even when nothing is left, so that the child's status is collected.
+        let ended = child.try_wait()? is .Some(_)
+        if left.is_empty() && ended { return 0 }
+        for p in left {
+            if round >= GRACE_ROUNDS {
+                let _ = signal_proc(p, std.sys.SIGKILL)
+            } else if !asked.contains(p.id) && signal_proc(p, std.sys.Signal.Term.number()) {
+                let _ = asked.insert(p.id)
+                // A suspended process acts on SIGTERM only once resumed.
+                let _ = signal_proc(p, std.os.SIGCONT)
+            }
+        }
+        std.sys.Clock.sleep(std.time.Duration { ns: TICK_NS.to_i64() })
+    }
+    members(all_procs(), mut known).len()
+}
+
+/// The exit status that passes on `exit`.
+priv fn status_of(exit: std.sys.Exit) -> u8 needs { Machine } {
+    match exit {
+        .Code(code) => code,
+        .Signal(number) => {
+            // A shell loop stops on Ctrl-C only if it sees the program die of SIGINT.
+            if number == 2 {
+                try { std.sys.Process.kill(std.sys.Process.pid().to_u64(), 2)? } catch { e => complain("could not end by SIGINT: $e") }
+            }
+            128 + number
+        },
+        .Unknown => EXIT_USAGE,
+    }
+}

@@ -1,0 +1,18 @@
+namespace ramcap
+
+test "sizes people type" {
+    let mib: u64 = 1_048_576
+    let good: Vec<(str, u64)> = [
+        ("300MB", 300 * mib), ("300M", 300 * mib), ("300mib", 300 * mib), ("3GB", 3072 * mib),
+        ("1.5G", 1536 * mib), (".5g", 512 * mib), ("512K", mib / 2), ("1TiB", 1_048_576 * mib),
+    ]
+    for g in good { assert parse_size(g.0) == .Some(g.1) }
+}
+
+test "sizes refused" {
+    let bad: Vec<str> = [
+        "", "3", "300", "GB", "B", "iB", "300B", "-3GB", "+3GB", "1e3M", "infG", "nanG", "1.2.3G", ".G",
+        "3 GB", "3XB", "3GBB", "0GB", "0.0001K", "99999999999T", "3€B", "€",
+    ]
+    for b in bad { assert parse_size(b) is .None }
+}

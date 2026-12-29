@@ -1,0 +1,131 @@
+/// The macOS process table: which processes belong to the command, how much memory they use, and
+/// how to signal exactly those.
+///
+/// Processes are told apart by the kernel's unique ID, not the PID: a PID is used again after its
+/// process ends, a unique ID never is. It survives `exec`, and a child keeps the unique ID of the
+/// process that started it even after that parent ends and `launchd` adopts the child.
+namespace ramcap
+
+/// `struct proc_uniqidentifierinfo` from XNU's `bsd/sys/proc_info_private.h`.
+@derive(Copy)
+@repr(C)
+pub struct UniqueInfo {
+    uuid: [u8; 16] = [0; 16],
+    id: u64 = 0,
+    parent_id: u64 = 0,
+    pid_version: i32 = 0,
+    parent_pid_version: i32 = 0,
+    reserved: [u64; 2] = [0; 2],
+}
+
+/// `struct rusage_info_v0` from `<sys/resource.h>`.
+@repr(C)
+pub struct Usage {
+    uuid: [u8; 16] = [0; 16],
+    times_and_wakeups: [u64; 4] = [0; 4],
+    pageins: u64 = 0,
+    wired: u64 = 0,
+    resident: u64 = 0,
+    footprint: u64 = 0,
+    start_and_exit: [u64; 2] = [0; 2],
+}
+
+/// `audit_token_t` from `<mach/message.h>`: word 5 is the PID and word 7 the PID version.
+@derive(Copy)
+@repr(C)
+pub struct AuditToken { words: [u32; 8] = [0; 8] }
+
+/// `struct proc_bsdinfo` from `<sys/proc_info.h>`, as words: 1 is the state, 2 the signal that
+/// stopped it, 25 the process group and 28 the foreground process group of the controlling terminal.
+@repr(C)
+pub struct BsdInfo { words: [u32; 34] = [0; 34] }
+
+pub shareable extern service Libproc {
+    priv fn list(@ptr mut pids: [i32], bytes: i32) -> i32 = "proc_listallpids";
+    priv fn unique_info(pid: i32, flavor: i32, arg: u64, mut out: UniqueInfo, bytes: i32) -> i32 = "proc_pidinfo";
+    priv fn bsd_info(pid: i32, flavor: i32, arg: u64, mut out: BsdInfo, bytes: i32) -> i32 = "proc_pidinfo";
+    priv fn usage(pid: i32, flavor: i32, mut out: Usage) -> i32 fails { std.os.Errno } = "proc_pid_rusage";
+    priv fn signal(mut target: AuditToken, sig: i32) -> i32 = "proc_signal_with_audittoken";
+}
+
+priv const PROC_PIDTBSDINFO: i32 = 3
+priv const PROC_PIDUNIQIDENTIFIERINFO: i32 = 17
+priv const RUSAGE_INFO_V0: i32 = 0
+priv const SSTOP: u32 = 4
+/// One more than the largest PID macOS hands out, so the list always fits.
+priv const PID_SLOTS: u64 = 100_000
+
+/// A live process. `pid_version` changes on every fork and exec, so it and `pid` together name
+/// one program run.
+@derive(Copy)
+pub struct Proc { pid: i32, pid_version: i32, id: u64, parent_id: u64 }
+
+/// The live process `pid`, or `None` once it has ended.
+pub fn find_proc(pid: i32) -> Option<Proc> needs { Libproc } {
+    let info = UniqueInfo {}
+    if Libproc.unique_info(pid, PROC_PIDUNIQIDENTIFIERINFO, 0, mut info, 56) != 56 { return .None }
+    .Some(Proc { pid, pid_version: info.pid_version, id: info.id, parent_id: info.parent_id })
+}
+
+/// Every live process.
+pub fn all_procs() -> Vec<Proc> needs { Libproc } {
+    let pids: Vec<i32> = Vec.filled(PID_SLOTS, 0)
+    let count = Libproc.list(mut pids, (PID_SLOTS * 4).to_i32())
+    let out: Vec<Proc> = []
+    for i in 0..std.num.max(count, 0).to_u64() {
+        if find_proc(pids[i]) is .Some(p) { out.push(p) }
+    }
+    out
+}
+
+/// The processes in `all` that belong to the command. `known` holds the unique ID of every process
+/// seen to belong so far, and gains those of new children.
+pub fn members(move all: Vec<Proc>, mut known: Set<u64>) -> Vec<Proc> {
+    // Unique IDs only go up, so in this order a parent comes before its children.
+    all.sort_by { (a: Proc, b: Proc) -> Ordering => a.id.cmp(b.id) }
+    let out: Vec<Proc> = []
+    for p in all {
+        if known.contains(p.parent_id) { let _ = known.insert(p.id) }
+        if known.contains(p.id) { out.push(p) }
+    }
+    out
+}
+
+/// `pid`'s physical footprint in bytes: the "Memory" column of Activity Monitor. `0` once it has
+/// ended.
+pub fn footprint(pid: i32) -> u64 needs { Libproc } fails { std.os.Errno } {
+    let usage = Usage {}
+    try { let _ = Libproc.usage(pid, RUSAGE_INFO_V0, mut usage)? } catch {
+        std.os.Errno { code } if code == std.os.ESRCH => return 0,
+        _ => ?,
+    }
+    usage.footprint
+}
+
+/// Sends `sig` to `p`, and answers whether it was delivered. The kernel compares the PID version,
+/// so nothing is sent if `p` has ended and its PID now names another process.
+pub fn signal_proc(p: Proc, sig: i32) -> bool needs { Libproc } {
+    let target = AuditToken {}
+    target.words[5] = p.pid.to_u32()
+    target.words[7] = p.pid_version.to_u32()
+    Libproc.signal(mut target, sig) == 0
+}
+
+priv fn bsd_info(pid: i32) -> BsdInfo needs { Libproc } {
+    let info = BsdInfo {}
+    let _ = Libproc.bsd_info(pid, PROC_PIDTBSDINFO, 0, mut info, 136)
+    info
+}
+
+/// Whether `pid` is in its terminal's foreground process group, the one that gets Ctrl-C.
+pub fn in_foreground(pid: i32) -> bool needs { Libproc } {
+    let info = bsd_info(pid)
+    info.words[25] != 0 && info.words[25] == info.words[28]
+}
+
+/// Whether `pid` is suspended by the terminal, as by Ctrl-Z. SIGSTOP does not count: it comes from
+/// another program, which may resume `pid` alone.
+pub fn is_suspended(pid: i32) -> bool needs { Libproc } {
+    let info = bsd_info(pid)
+    info.words[1] == SSTOP && info.words[2] != std.os.SIGSTOP.to_u32()
+}

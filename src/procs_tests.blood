@@ -1,0 +1,30 @@
+namespace ramcap
+
+test "members follows unique IDs, not PIDs" {
+    let known: Set<u64> = Set.new()
+    let _ = known.insert(10)
+    let first = members([
+        Proc { pid: 7, pid_version: 1, id: 12, parent_id: 11 },
+        Proc { pid: 5, pid_version: 1, id: 10, parent_id: 1 },
+        Proc { pid: 6, pid_version: 1, id: 11, parent_id: 10 },
+        Proc { pid: 8, pid_version: 1, id: 13, parent_id: 1 },
+    ], mut known)
+    assert first.map { p => p.pid } == [5, 6, 7]
+
+    // 6 has ended and its PID went to a stranger; its child 7 lives on and starts 9.
+    let later = members([
+        Proc { pid: 6, pid_version: 2, id: 20, parent_id: 1 },
+        Proc { pid: 9, pid_version: 1, id: 21, parent_id: 12 },
+        Proc { pid: 7, pid_version: 1, id: 12, parent_id: 11 },
+    ], mut known)
+    assert later.map { p => p.pid } == [7, 9]
+}
+
+test "a signal needs the right PID version" {
+    provide { std.sys.Host, Libproc } {
+        let .Some(me) = find_proc(std.sys.Process.pid().to_i32()) else { assert false; return }
+        // SIGURG does nothing by default.
+        assert signal_proc(me, 16)
+        assert !signal_proc(Proc { pid_version: me.pid_version - 1, ..me }, 16)
+    }
+}

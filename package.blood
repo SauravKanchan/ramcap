@@ -1,0 +1,13 @@
+/// `ramcap`: run a command and stop it, with everything it started, when its memory passes a cap.
+Package {
+    name: "ramcap"
+    entry: "ramcap.main"
+    toolchain: "0.0.26"
+    caps: [.Clock, .Env, .Process, .Stdio]
+    ffi: Ffi { symbols: [
+        "proc_listallpids",
+        "proc_pidinfo",
+        "proc_pid_rusage",
+        "proc_signal_with_audittoken",
+    ] }
+}

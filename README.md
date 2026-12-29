@@ -31,9 +31,11 @@ sh install.sh --version 0.0.26
 export PATH="$HOME/.blood/bin:$PATH"
 ```
 
-Then, in this folder, build `ramcap`:
+Then get the code and build `ramcap`:
 
 ```sh
+git clone https://github.com/SauravKanchan/ramcap.git
+cd ramcap
 blood build -o ./ramcap --release
 ```
 
@@ -140,3 +142,7 @@ python3 tests/test_ramcap.py      # end-to-end tests, about 30 seconds
 ```
 
 They cover exit codes, input and output, child and grandchild processes, both kinds of stop, signals, Ctrl-C and Ctrl-Z.
+
+## Licence
+
+[MIT](LICENSE)

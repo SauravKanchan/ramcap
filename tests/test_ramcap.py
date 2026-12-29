@@ -101,6 +101,11 @@ class PassThrough(unittest.TestCase):
                 self.assertLess(max(map(len, lines)), 80)
                 self.assertLess(len(lines), 24)
 
+    def test_version(self):
+        result = subprocess.run([RAMCAP, "--version"], capture_output=True, text=True, timeout=30)
+        self.assertEqual((result.returncode, result.stderr), (0, ""))
+        self.assertRegex(result.stdout, r"^ramcap \d+\.\d+\.\d+\n$")
+
     def test_help_examples(self):
         text = subprocess.run([RAMCAP, "--help"], capture_output=True, text=True, timeout=30).stdout
         examples = [line.split(":", 1)[1] for line in text.splitlines() if line.startswith("  Cap a ")]

@@ -15,13 +15,42 @@ It is a safety net, not a hard wall: it checks ten times a second, so a very fas
 
 ## Requirements
 
-- macOS on Apple Silicon. Tested on macOS 15.7 with an M3; no other system has been tried.
-- [Blood](https://blood-lang.org) **0.0.26** to build. Blood is pre-alpha and changes often, so other versions may not compile this code. `package.blood` pins the version.
-- Xcode Command Line Tools, which Blood needs to build programs.
-
-The built program needs none of these except macOS.
+macOS 15 or later on Apple Silicon. Tested on macOS 15.7 with an M3 and on GitHub's macOS 15 runner; no other system has been tried.
 
 ## Install
+
+### Homebrew
+
+```sh
+brew install SauravKanchan/tap/ramcap
+```
+
+### Download
+
+These commands fetch the latest release, check it, and put `ramcap` in `~/.local/bin`:
+
+```sh
+curl -fsSLO https://github.com/SauravKanchan/ramcap/releases/latest/download/ramcap-macos-arm64.tar.gz
+curl -fsSLO https://github.com/SauravKanchan/ramcap/releases/latest/download/ramcap-macos-arm64.tar.gz.sha256
+shasum -a 256 -c ramcap-macos-arm64.tar.gz.sha256
+tar -xzf ramcap-macos-arm64.tar.gz
+mkdir -p ~/.local/bin
+mv ramcap-macos-arm64/ramcap ~/.local/bin/
+```
+
+If you download it with a browser instead, macOS blocks `ramcap` the first time, because it is not signed with an Apple developer certificate. To allow it, open System Settings > Privacy & Security, scroll down, click **Open Anyway**, and run `ramcap` again.
+
+If your shell cannot find `ramcap`, add this line to `~/.zshrc` and open a new terminal:
+
+```sh
+export PATH="$HOME/.local/bin:$PATH"
+```
+
+To uninstall, run `rm ~/.local/bin/ramcap`.
+
+### Build from source
+
+You need Xcode Command Line Tools and [Blood](https://blood-lang.org) **0.0.26**. Blood is pre-alpha and changes often, so other versions may not compile this code. `package.blood` pins the version.
 
 Install the pinned compiler. The installer checks the download's SHA-256 and writes only to `~/.blood`:
 
@@ -46,19 +75,14 @@ mkdir -p ~/.local/bin
 ln -s "$PWD/ramcap" ~/.local/bin/ramcap
 ```
 
-The link always points to your latest build, so keep this folder where it is. If your shell cannot find `ramcap`, add this line to `~/.zshrc` and open a new terminal:
-
-```sh
-export PATH="$HOME/.local/bin:$PATH"
-```
-
-To uninstall, run `rm ~/.local/bin/ramcap`.
+The link always points to your latest build, so keep this folder where it is.
 
 ## Usage
 
 ```
 ramcap SIZE [--] COMMAND [ARGS...]
 ramcap --help
+ramcap --version
 ```
 
 `SIZE` is a number and a unit: `300MB`, `1.5G`, `512K`. The unit is `K`, `M`, `G` or `T`, optionally followed by `B` or `iB`, in any case. Units are powers of 1024, as in Activity Monitor.

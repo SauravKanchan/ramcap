@@ -1,6 +1,9 @@
 /// The command line, and the loop that watches the command.
 namespace ramcap
 
+/// A release tag must match this.
+priv const VERSION: str = "0.1.0"
+
 priv const USAGE: str = """
 Usage: ramcap SIZE [--] COMMAND [ARGS...]
 
@@ -15,6 +18,7 @@ Examples:
 
 Options:
   -h, --help  Show this help
+  --version   Show the version
 
 Exit status:
   the command's own status, or 128+N if signal N ended it
@@ -51,6 +55,9 @@ pub fn main() -> u8 {
         if args.is_empty() { complain("missing SIZE and COMMAND; see 'ramcap --help'"); return EXIT_USAGE }
         if args[0] == "-h" || args[0] == "--help" {
             return try { std.sys.Stdio.write_out("$USAGE\n")?; 0 } catch { e => { complain("$e"); EXIT_USAGE } }
+        }
+        if args[0] == "--version" {
+            return try { std.sys.Stdio.write_out("ramcap $VERSION\n")?; 0 } catch { e => { complain("$e"); EXIT_USAGE } }
         }
         let .Some(cap) = parse_size(args[0]) else {
             complain("invalid size '${args[0]}': use a number and a unit, such as 300MB or 1.5G")

@@ -85,3 +85,34 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" --verify-tag --title "ramcap ${GITHUB_REF_NAME#v}" \
             --notes-file RELEASE_NOTES.md ramcap-macos-arm64.tar.gz ramcap-macos-arm64.tar.gz.sha256
+
+  # Runs after publishing, so it cannot affect the release. GitHub switches off the tap's daily
+  # update after 60 days without activity there.
+  tap:
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: The daily update of the Homebrew tap is switched on
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tap=SauravKanchan/homebrew-tap
+          for pause in 0 10 30 60; do
+            sleep "$pause"
+            state=$(gh api "repos/$tap/actions/workflows/update.yml" --jq .state) && break
+            state=
+          done
+          if [ "$state" = active ]; then
+            echo "It is on, and looks for new releases once a day."
+            exit
+          fi
+          if [ -z "$state" ]; then
+            problem="GitHub did not say whether the daily update of the Homebrew tap is on. If it is off, the tap will not get this version."
+          else
+            problem="The daily update of the Homebrew tap is off ($state), so the tap will not get this version."
+          fi
+          # %0A is a line break in a GitHub error message.
+          echo "::error title=The Homebrew tap needs attention::The release $GITHUB_REF_NAME is published and fine. $problem To switch it on and update the tap now, run:%0Agh workflow enable update.yml --repo $tap%0Agh workflow run update.yml --repo $tap%0AOr use the buttons on https://github.com/$tap/actions/workflows/update.yml"
+          exit 1

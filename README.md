@@ -31,12 +31,26 @@ sh install.sh --version 0.0.26
 export PATH="$HOME/.blood/bin:$PATH"
 ```
 
-Then, in this folder, build `ramcap` and copy it to a directory on your `PATH`:
+Then, in this folder, build `ramcap`:
 
 ```sh
 blood build -o ./ramcap --release
-cp ramcap /usr/local/bin/    # or any other directory on your PATH
 ```
+
+To run it from any folder, link it into a directory on your `PATH`, such as `~/.local/bin`:
+
+```sh
+mkdir -p ~/.local/bin
+ln -s "$PWD/ramcap" ~/.local/bin/ramcap
+```
+
+The link always points to your latest build, so keep this folder where it is. If your shell cannot find `ramcap`, add this line to `~/.zshrc` and open a new terminal:
+
+```sh
+export PATH="$HOME/.local/bin:$PATH"
+```
+
+To uninstall, run `rm ~/.local/bin/ramcap`.
 
 ## Usage
 

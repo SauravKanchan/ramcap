@@ -10,7 +10,7 @@ permissions: {}
 
 jobs:
   build:
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 20
     permissions:
       contents: read
@@ -30,7 +30,7 @@ jobs:
             "https://github.com/anomalyco/blood/releases/download/v$BLOOD_VERSION/blood-$BLOOD_VERSION-macos-arm64.tar.gz"
           echo "$BLOOD_SHA256  $archive" | shasum -a 256 -c
           mkdir "$RUNNER_TEMP/blood"
-          tar -xzf "$archive" -C "$RUNNER_TEMP/blood" --strip-components 1
+          tar -xzf "$archive" -C "$RUNNER_TEMP/blood"
           echo "$RUNNER_TEMP/blood" >> "$GITHUB_PATH"
 
       - name: Check and build

@@ -4,8 +4,14 @@ namespace ramcap
 priv const USAGE: str = """
 Usage: ramcap SIZE [--] COMMAND [ARGS...]
 
-Run COMMAND and stop it, with everything it started, when their total memory passes SIZE.
+Run COMMAND and stop it, with everything it started, when their total memory
+passes SIZE.
 SIZE is a number and a unit: 300MB, 1.5G, 512K. Units are powers of 1024.
+
+Examples:
+  Cap a script:      ramcap 500MB python3 script.py
+  Cap a build:       ramcap 3GB make -j8
+  Cap a pipeline:    ramcap 1.5G sh -c 'sort big.txt | uniq -c > counts.txt'
 
 Options:
   -h, --help  Show this help

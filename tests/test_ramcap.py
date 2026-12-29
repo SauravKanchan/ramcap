@@ -6,6 +6,7 @@ import select
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -89,6 +90,37 @@ class PassThrough(unittest.TestCase):
                 result = subprocess.run([RAMCAP, *args], capture_output=True, text=True, timeout=30)
                 self.assertEqual(result.returncode, status)
                 self.assertIn(message, result.stderr)
+
+    def test_help(self):
+        for flag in ("-h", "--help"):
+            with self.subTest(flag=flag):
+                result = subprocess.run([RAMCAP, flag], capture_output=True, text=True, timeout=30)
+                self.assertEqual((result.returncode, result.stderr), (0, ""))
+                lines = result.stdout.splitlines()
+                self.assertTrue(lines[0].startswith("Usage: ramcap SIZE"))
+                self.assertLess(max(map(len, lines)), 80)
+                self.assertLess(len(lines), 24)
+
+    def test_help_examples(self):
+        text = subprocess.run([RAMCAP, "--help"], capture_output=True, text=True, timeout=30).stdout
+        examples = [line.split(":", 1)[1] for line in text.splitlines() if line.startswith("  Cap a ")]
+        with tempfile.TemporaryDirectory() as folder:
+            os.symlink(RAMCAP, f"{folder}/ramcap")
+            # Stand-ins that show how they were called.
+            for name in ("python3", "make"):
+                Path(folder, name).write_text('#!/bin/sh\necho "${0##*/} $*"\n')
+                Path(folder, name).chmod(0o755)
+            Path(folder, "big.txt").write_text("b\na\nb\n")
+            env = {**os.environ, "PATH": f"{folder}:{os.environ['PATH']}"}
+            outputs = []
+            for example in examples:
+                result = subprocess.run(
+                    example, shell=True, cwd=folder, env=env, capture_output=True, text=True, timeout=30
+                )
+                self.assertEqual((result.returncode, result.stderr), (0, ""), example)
+                outputs.append(result.stdout)
+            self.assertEqual(outputs, ["python3 script.py\n", "make -j8\n", ""])
+            self.assertEqual(Path(folder, "counts.txt").read_text().split(), ["1", "a", "2", "b"])
 
 
 class Cap(unittest.TestCase):

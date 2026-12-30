@@ -5,6 +5,7 @@
 [![Needs macOS 15 or later on Apple Silicon](https://img.shields.io/badge/macOS-15%2B%20on%20Apple%20Silicon-blue)](#requirements)
 [![Blood version needed to build from source](https://img.shields.io/badge/dynamic/regex?url=https%3A%2F%2Fraw.githubusercontent.com%2FSauravKanchan%2Framcap%2Fmain%2Fpackage.blood&search=toolchain%3A%20%22%28%5B%5E%22%5D%2B%29%22&replace=%241&label=blood&color=blue)](#build-from-source)
 [![MIT licence](https://img.shields.io/github/license/SauravKanchan/ramcap?label=licence&color=blue)](LICENSE)
+[![Written in Blood](https://awesome-blood.com/badges/written-in-blood.svg)](https://awesome-blood.com/)
 
 Run a command with a memory cap. If the command and everything it started use more memory than you allow, `ramcap` stops them all.
 

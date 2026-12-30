@@ -1,5 +1,11 @@
 # ramcap
 
+[![Latest release](https://img.shields.io/github/v/release/SauravKanchan/ramcap?label=release&color=blue)](https://github.com/SauravKanchan/ramcap/releases/latest)
+[![Version in the Homebrew tap](https://img.shields.io/badge/dynamic/regex?url=https%3A%2F%2Fraw.githubusercontent.com%2FSauravKanchan%2Fhomebrew-tap%2Fmain%2FFormula%2Framcap.rb&search=download%2F%28v%5B%5E%2F%5D%2B%29%2F&replace=%241&label=homebrew&color=blue)](https://github.com/SauravKanchan/homebrew-tap)
+[![Needs macOS 15 or later on Apple Silicon](https://img.shields.io/badge/macOS-15%2B%20on%20Apple%20Silicon-blue)](#requirements)
+[![Version of the Blood compiler it is built with](https://img.shields.io/badge/dynamic/regex?url=https%3A%2F%2Fraw.githubusercontent.com%2FSauravKanchan%2Framcap%2Fmain%2Fpackage.blood&search=toolchain%3A%20%22%28%5B%5E%22%5D%2B%29%22&replace=%241&label=blood&color=blue)](#build-from-source)
+[![MIT licence](https://img.shields.io/github/license/SauravKanchan/ramcap?label=licence&color=blue)](LICENSE)
+
 Run a command with a memory cap. If the command and everything it started use more memory than you allow, `ramcap` stops them all.
 
 ```console
